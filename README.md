@@ -1,72 +1,229 @@
 # RAG Production System
 
-API consultiva de soporte técnico construida con FastAPI, LangChain, OpenAI y PostgreSQL/pgvector. Combina recuperación semántica y BM25, y añade citas con archivo y página.
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![LangChain](https://img.shields.io/badge/LangChain-RAG-1C3C3C)](https://www.langchain.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
 
-## Alcance y límites
+API de recuperación aumentada por generación (RAG) para consultar manuales técnicos, guías operativas y bases de conocimiento de soporte. Su objetivo es convertir documentos dispersos en respuestas trazables, sin inventar procedimientos ni ejecutar acciones remotas.
 
-- Solo responde consultas de soporte técnico e incidencias operativas, usando el material indexado.
-- Si no encuentra evidencia suficiente, devuelve: **“No tengo información documentada sobre este incidente. Por favor, escala el ticket al Nivel 2 de soporte.”**
-- No se conecta por SSH, no ejecuta comandos ni modifica sistemas.
-- Las instrucciones de dominio y evidencia se aplican al prompt del modelo; para un despliegue crítico, compleméntalas con controles de acceso, monitoreo y evaluación de respuestas.
-- La API de esta base no incluye autenticación ni límites por usuario; mantenla en una red privada o añade esos controles antes de exponerla públicamente.
+## Problema que resuelve
 
-## Requisitos
+Los equipos de soporte pierden tiempo buscando códigos de error, procedimientos y páginas específicas entre numerosos documentos. Este proyecto ofrece:
 
-- Docker y Docker Compose
-- Una clave de API de OpenAI (para embeddings y generación)
+- Ingesta de PDF, TXT y Markdown.
+- Chunking con superposición para conservar contexto.
+- Búsqueda semántica con pgvector y búsqueda exacta con BM25.
+- Respuestas restringidas al conocimiento documentado.
+- Citas con nombre de archivo y página.
+- Fallback automático al soporte Nivel 2.
+- Operación completamente consultiva: no ejecuta SSH ni comandos.
 
-## Ejecución local con Docker
+## Arquitectura
 
-1. Copia `.env.example` a `.env` y configura `OPENAI_API_KEY`.
-2. Ejecuta `docker compose up --build`.
-3. Abre `http://localhost:8000/docs`; la API queda disponible bajo `/api/v1`.
+```mermaid
+flowchart LR
+    U[Usuario o cliente] -->|PDF/TXT/Markdown| API[FastAPI]
+    U -->|Pregunta| API
 
-El endpoint `/api/v1/health` no requiere credenciales. PostgreSQL guarda los vectores y el corpus de chunks usado para BM25.
+    API -->|PyPDFLoader y splitter| ETL[ETL documental]
+    ETL -->|Chunks + metadata| EMB[text-embedding-3-small]
+    EMB -->|Vectores| PG[(PostgreSQL + pgvector)]
+    ETL -->|Texto indexado| BM25[BM25 en PostgreSQL]
 
-## Uso de la API
+    API -->|Consulta híbrida| RET[EnsembleRetriever]
+    RET --> PG
+    RET --> BM25
+    RET --> CTX[Contexto recuperado]
 
-Sube un documento PDF, TXT o Markdown (PDF conserva páginas; TXT/Markdown se registran como página 1):
+    CTX --> LLM[gpt-4o-mini]
+    LLM -->|Respuesta restrictiva| API
+    API -->|answer + source + page| U
 
-```powershell
-curl.exe -X POST http://localhost:8000/api/v1/documents `
-  -F "file=@manual.pdf"
+    subgraph Guardrails
+        PROMPT[Prompt de dominio]
+        FALLBACK[Escalamiento Nivel 2]
+    end
+
+    PROMPT --> LLM
+    RET --> FALLBACK
 ```
 
-Consulta la base de conocimiento:
+### Flujo de consulta
+
+1. El usuario envía una pregunta al endpoint `/api/v1/query`.
+2. LangChain ejecuta recuperación vectorial y BM25.
+3. El sistema combina ambos resultados con pesos definidos.
+4. Si la relevancia es insuficiente, devuelve el fallback Nivel 2 sin llamar al modelo.
+5. El modelo genera una respuesta únicamente con el contexto recuperado.
+6. La API devuelve la respuesta y las citas asociadas.
+
+## Tecnologías
+
+| Capa | Tecnología | Uso |
+| --- | --- | --- |
+| API | FastAPI / Pydantic | Validación y documentación OpenAPI |
+| RAG | LangChain | Chunking, retriever híbrido y generación |
+| Vectores | PostgreSQL + pgvector | Persistencia semántica |
+| Palabras exactas | BM25 | Códigos de error e identificadores |
+| Embeddings | OpenAI `text-embedding-3-small` | Representación vectorial |
+| Generación | OpenAI `gpt-4o-mini` | Respuesta controlada |
+| Contenedores | Docker Compose | API y base de datos reproducibles |
+| Evaluación | Ragas | Faithfulness y Answer Relevance |
+
+## Inicio local en 3 comandos
+
+Requisitos: Docker Desktop o Docker Engine con Compose y una clave de OpenAI.
+
+```powershell
+Copy-Item .env.example .env
+$env:OPENAI_API_KEY = "tu-clave-openai"
+docker compose up --build
+```
+
+Servicios disponibles:
+
+- API y documentación Swagger: <http://localhost:8000/docs>
+- Estado general: <http://localhost:8000/api/v1/health>
+- Estado de PostgreSQL: <http://localhost:8000/api/v1/health/database>
+
+## Ejemplos de uso
+
+### 1. Ingerir documentación
+
+`/api/v1/ingest` es el endpoint principal; `/api/v1/documents` es un alias compatible.
+
+```powershell
+curl.exe -X POST http://localhost:8000/api/v1/ingest `
+  -F "file=@data/manual_terminal_pos.md"
+```
+
+Respuesta esperada:
+
+```json
+{
+  "filename": "manual_terminal_pos.md",
+  "chunks_indexed": 4
+}
+```
+
+### 2. Consultar manuales
 
 ```powershell
 curl.exe -X POST http://localhost:8000/api/v1/query `
   -H "Content-Type: application/json" `
-  -d '{"question":"¿Qué significa el error 404?"}'
+  -d '{\"question\":\"¿Qué significa el error 404 en una terminal POS?\"}'
 ```
 
-La respuesta incluye `answer` y `citations` (`source` y `page`). Solo se admiten archivos de hasta 10 MiB por defecto.
+Respuesta esperada:
 
-## Desarrollo local
+```json
+{
+  "answer": "El error 404 indica que el servicio de autorización no respondió desde el endpoint configurado.\n\nFuentes: manual_terminal_pos.md, pág. 1.",
+  "citations": [
+    {
+      "source": "manual_terminal_pos.md",
+      "page": 1
+    }
+  ]
+}
+```
 
-Con Python 3.12 y PostgreSQL con pgvector disponibles:
+### 3. Verificar el fallback
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-$env:DATABASE_URL = "postgresql+psycopg://rag:rag@localhost:5432/rag"
-$env:OPENAI_API_KEY = "..."
-uvicorn app.main:app --reload
-pytest
+curl.exe -X POST http://localhost:8000/api/v1/query `
+  -H "Content-Type: application/json" `
+  -d '{\"question\":\"¿Cómo configuro mi salario mensual?\"}'
 ```
 
-La búsqueda BM25 recompone el índice desde los chunks persistidos en PostgreSQL en cada consulta; es adecuada para un prototipo y corpus moderados. Para corpus grandes, conviene migrar la recuperación léxica a un índice dedicado y medir la calidad/costo con un conjunto de evaluación (por ejemplo, Ragas).
+El sistema debe rechazar consultas fuera del dominio o indicar que la evidencia no está documentada y escalar al Nivel 2.
+
+### Capturas
+
+- Documentación interactiva Swagger: abre `/docs`.
+- Respuesta con citas: usa el ejemplo anterior en Swagger o desde PowerShell.
+- Health check: abre `/api/v1/health/database`.
+
+Las demostraciones visuales pueden añadirse en `docs/images/` y enlazarse aquí como GIF o PNG capturado después de subir el corpus real.
+
+## Alcance y guardrails
+
+- Solo responde sobre soporte técnico e incidencias operativas.
+- Responde con evidencia recuperada; no debe afirmar haber ejecutado acciones.
+- Si no hay contexto suficiente, devuelve el fallback exacto de Nivel 2.
+- Rechaza temas ajenos al soporte técnico.
+- Los archivos admitidos son PDF, TXT y Markdown, con un máximo de 10 MiB.
+- No incluye autenticación ni límites por usuario: mantener privado o protegerlo con TLS, autenticación y rate limiting antes de publicar.
+
+## Evaluación
+
+El [notebook Ragas](./notebooks/ragas_evaluation.ipynb) contiene 18 preguntas de prueba y calcula:
+
+- **Faithfulness:** mide si la respuesta está respaldada por el contexto recuperado.
+- **Answer Relevance:** mide si la respuesta realmente satisface la pregunta.
+
+Ejecuta el notebook después de indexar el corpus y levantar la API.
+
+```text
+Repite la evaluación al cambiar:
+- chunk size o overlap;
+- modelos de embedding;
+- pesos del EnsembleRetriever;
+- filtros o prompts;
+- el corpus documental.
+```
+
+## Desarrollo sin contenedores
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pytest -q
+uvicorn app.main:app --reload
+```
+
+Para usar PostgreSQL local fuera de Docker, cambia `DATABASE_URL` por una conexión válida de pgvector.
+
+## Despliegue en AWS EC2
+
+La guía reproducible está disponible en [docs/deploy-ec2.md](./docs/deploy-ec2.md). Incluye Ubuntu, Docker Compose, health checks y recomendaciones de producción.
+
+Antes de exponer públicamente el sistema:
+
+- Cambia las contraseñas por valores secretos.
+- Configura HTTPS y autenticación.
+- Limita CORS, carga y consultas por usuario.
+- Habilita backups de PostgreSQL y rotación de logs.
+- Configura alertas para errores de PostgreSQL y OpenAI.
+
+## Estado del cronograma
+
+| Semana | Estado | Entregable |
+| --- | --- | --- |
+| 1 | Completada | FastAPI modular, PostgreSQL/pgvector y health checks |
+| 2 | Completada | Ingesta, PyPDFLoader, chunks y embeddings |
+| 3 | Completada | Recuperación híbrida, guardrails, fallback y citas |
+| 4 | Lista para ejecutar | Ragas, Dockerfile y guía EC2 |
 
 ## Estructura
 
 ```text
-app/
-  api/          Endpoints de FastAPI
-  core/         Configuración por variables de entorno
-  database/     PGVector y repositorio de chunks
-  services/     Ingesta y recuperación/generación
-  utils/        Chunking con separadores por párrafo y encabezados
-tests/          Pruebas unitarias
-data/           Espacio local para documentos; no se versionan documentos
+rag-production-system/
+├── app/
+│   ├── api/          # Endpoints FastAPI
+│   ├── core/         # Configuración y variables de entorno
+│   ├── database/     # pgvector y persistencia de chunks
+│   ├── services/     # Ingesta, LangChain y generación
+│   └── utils/        # Chunking y utilidades
+├── data/             # Corpus documental de ejemplo
+├── docs/             # Guías de despliegue
+├── notebooks/        # Evaluación Ragas
+├── tests/            # Pruebas unitarias
+├── Dockerfile
+├── docker-compose.yml
+├── requirements.txt
+└── README.md
 ```

@@ -1,9 +1,9 @@
 import hashlib
-from io import BytesIO
 from pathlib import Path
+import tempfile
 
 from langchain_core.documents import Document
-from pypdf import PdfReader
+from langchain_community.document_loaders import PyPDFLoader
 from pypdf.errors import PdfReadError
 
 from app.core.config import get_settings
@@ -16,19 +16,22 @@ def _load_pages(filename: str, content: bytes) -> list[Document]:
     suffix = Path(filename).suffix.lower()
     if suffix == ".pdf":
         try:
-            reader = PdfReader(BytesIO(content))
-            pages = []
-            for page_number, page in enumerate(reader.pages, start=1):
-                text = page.extract_text() or ""
-                if text.strip():
-                    pages.append(
-                        Document(
-                            page_content=text,
-                            metadata={"source": filename, "page": page_number},
-                        )
-                    )
-            return pages
-        except PdfReadError as exc:
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as temp:
+                temp.write(content)
+                temp_path = temp.name
+            try:
+                loaded = PyPDFLoader(temp_path).load()
+            finally:
+                Path(temp_path).unlink(missing_ok=True)
+            return [
+                Document(
+                    page_content=document.page_content,
+                    metadata={"source": filename, "page": int(document.metadata.get("page", 0)) + 1},
+                )
+                for document in loaded
+                if document.page_content.strip()
+            ]
+        except (PdfReadError, OSError) as exc:
             raise ValueError("El archivo PDF no se pudo leer.") from exc
 
     if suffix in {".txt", ".md"}:

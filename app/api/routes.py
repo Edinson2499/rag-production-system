@@ -6,6 +6,7 @@ from psycopg import Error as PsycopgError
 from app.core.config import get_settings
 from app.services.documents import ingest_document
 from app.services.rag import answer_question
+from app.database.chunk_repository import ChunkRepository
 
 router = APIRouter()
 
@@ -29,7 +30,17 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@router.get("/health/database")
+def database_health() -> dict[str, str]:
+    try:
+        ChunkRepository().ensure_schema()
+    except PsycopgError as exc:
+        raise HTTPException(status_code=503, detail="Base de datos no disponible.") from exc
+    return {"status": "ok", "database": "connected"}
+
+
 @router.post("/documents", status_code=201)
+@router.post("/ingest", status_code=201)
 def upload_document(file: UploadFile = File(...)) -> dict[str, str | int]:
     settings = get_settings()
     filename = file.filename or ""

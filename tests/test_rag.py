@@ -61,3 +61,13 @@ def test_missing_evidence_returns_level_two_fallback(monkeypatch) -> None:
 
     assert result.answer == NO_DOCUMENTED_INFORMATION
     assert result.citations == []
+
+
+def test_api_exposes_ingest_alias_and_database_health() -> None:
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app)
+
+    assert "/api/v1/ingest" in app.openapi()["paths"]
+    assert client.get("/api/v1/health").status_code == 200

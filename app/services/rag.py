@@ -95,27 +95,26 @@ def _lexical_coverage(question: str, documents: list[Document]) -> float:
 
 
 def _hybrid_search(question: str, k: int) -> tuple[list[Document], float, float]:
-    vector_results = get_vector_store().similarity_search_with_relevance_scores(question, k=k)
     corpus = ChunkRepository().get_all()
+    vector_store = get_vector_store()
+    vector_results = vector_store.similarity_search_with_relevance_scores(question, k=k)
     lexical_results = _rank_bm25(question, corpus, k)
 
-    by_key = {_document_key(document): document for document in corpus}
-    for document, _score in vector_results:
-        by_key.setdefault(_document_key(document), document)
+    if corpus:
+        from langchain.retrievers import EnsembleRetriever
+        from langchain_community.retrievers import BM25Retriever
 
-    fused_scores: dict[tuple[str, str, str], float] = {}
-    for ranked_documents in (
-        [document for document, _score in vector_results],
-        lexical_results,
-    ):
-        for rank, document in enumerate(ranked_documents, start=1):
-            key = _document_key(document)
-            fused_scores[key] = fused_scores.get(key, 0.0) + 1 / (60 + rank)
+        bm25 = BM25Retriever.from_documents(corpus)
+        bm25.k = k
+        vector = vector_store.as_retriever(search_kwargs={"k": k})
+        ensemble = EnsembleRetriever(
+            retrievers=[bm25, vector],
+            weights=[0.5, 0.5],
+        )
+        ranked = ensemble.invoke(question)[:k]
+    else:
+        ranked = [document for document, _score in vector_results]
 
-    ranked = [
-        by_key[key]
-        for key in sorted(fused_scores, key=fused_scores.__getitem__, reverse=True)[:k]
-    ]
     best_vector_relevance = max((score for _doc, score in vector_results), default=0.0)
     lexical_coverage = _lexical_coverage(question, lexical_results)
     return ranked, best_vector_relevance, lexical_coverage
