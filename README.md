@@ -1,5 +1,6 @@
 # RAG Production System
 
+[![CI](https://github.com/Edinson2499/rag-production-system/actions/workflows/ci.yml/badge.svg)](https://github.com/Edinson2499/rag-production-system/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![LangChain](https://img.shields.io/badge/LangChain-RAG-1C3C3C)](https://www.langchain.com/)
