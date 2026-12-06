@@ -140,14 +140,6 @@ curl.exe -X POST http://localhost:8000/api/v1/query `
 
 El sistema debe rechazar consultas fuera del dominio o indicar que la evidencia no está documentada y escalar al Nivel 2.
 
-### Capturas
-
-- Documentación interactiva Swagger: abre `/docs`.
-- Respuesta con citas: usa el ejemplo anterior en Swagger o desde PowerShell.
-- Health check: abre `/api/v1/health/database`.
-
-Las demostraciones visuales pueden añadirse en `docs/images/` y enlazarse aquí como GIF o PNG capturado después de subir el corpus real.
-
 ## Alcance y guardrails
 
 - Solo responde sobre soporte técnico e incidencias operativas.
@@ -159,12 +151,12 @@ Las demostraciones visuales pueden añadirse en `docs/images/` y enlazarse aquí
 
 ## Evaluación
 
-El [notebook Ragas](./notebooks/ragas_evaluation.ipynb) contiene 18 preguntas de prueba y calcula:
+El [notebook Ragas](./notebooks/ragas_evaluation.ipynb) contiene 18 preguntas de prueba y está preparado para calcular:
 
 - **Faithfulness:** mide si la respuesta está respaldada por el contexto recuperado.
 - **Answer Relevance:** mide si la respuesta realmente satisface la pregunta.
 
-Ejecuta el notebook después de indexar el corpus y levantar la API.
+La ejecución de la evaluación todavía está pendiente. Hasta que exista un reporte reproducible, no se publican métricas de calidad.
 
 ```text
 Repite la evaluación al cambiar:
@@ -206,7 +198,7 @@ Antes de exponer públicamente el sistema:
 | 1 | Completada | FastAPI modular, PostgreSQL/pgvector y health checks |
 | 2 | Completada | Ingesta, PyPDFLoader, chunks y embeddings |
 | 3 | Completada | Recuperación híbrida, guardrails, fallback y citas |
-| 4 | Lista para ejecutar | Ragas, Dockerfile y guía EC2 |
+| 4 | En progreso | Evaluación Ragas ejecutada, Dockerfile y guía EC2 |
 
 ## Estructura
 
